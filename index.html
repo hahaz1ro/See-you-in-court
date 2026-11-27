@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>互動式法庭導覽（模組 A）｜台灣國民法官制度空間導覽</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts：Noto Serif TC（權威建築襯線體）與 Noto Sans TC（高可讀無襯線體） -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+    <!-- 載入 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                        serif: ['"Noto Serif TC"', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* 全域根字級放大，提升整體可讀性 */
+        html {
+            font-size: 17px;
+        }
+
+        /* 全螢幕劇院級建築展間舞台設定 */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at 42% 46%, #0B1528 0%, #070E1A 78%, #040811 100%);
+            color: #F8FAFC;
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* 建築微網格背景紋理（完全靜止） */
+        .architectural-grid {
+            background-image: 
+                linear-gradient(to right, rgba(212, 175, 55, 0.04) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(212, 175, 55, 0.04) 1px, transparent 1px);
+            background-size: 48px 48px;
+        }
+
+        /* 放大狀態下空白區域顯示縮小返回游標提示 */
+        .stage-focused {
+            cursor: zoom-out;
+        }
+
+        /* SVG 鏡頭平滑運鏡容器（純 CSS 平滑過渡） */
+        #camera-rig {
+            transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+            transform-origin: 0 0;
+            will-change: transform;
+        }
+
+        /* 六大互動席位群組樣式與聚光燈柔化過渡 */
+        .court-zone {
+            cursor: pointer;
+            transition: opacity 0.6s ease, filter 0.6s ease;
+        }
+
+        .court-zone .zone-card-bg {
+            transition: fill 0.35s ease, stroke 0.35s ease, stroke-width 0.35s ease;
+        }
+
+        .court-zone:hover .zone-card-bg {
+            stroke-width: 2.3;
+            filter: brightness(1.18);
+        }
+
+        /* 當有席位處於特寫放大狀態時，未選中席位產生景深聚光燈效果 */
+        .stage-focused .court-zone {
+            opacity: 0.24;
+            filter: blur(0.6px);
+        }
+
+        .stage-focused .court-zone.is-active {
+            opacity: 1;
+            filter: drop-shadow(0 0 20px rgba(212, 175, 55, 0.32));
+        }
+
+        /* 席位內單一職位子節點互動（無鎖定框，點選後才顯示法袍滾邊顏色） */
+        .role-subnode {
+            cursor: pointer;
+            transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .role-subnode .subnode-bg {
+            transition: fill 0.35s ease, stroke 0.35s ease, stroke-width 0.35s ease, fill-opacity 0.35s ease;
+        }
+        .role-subnode:hover .subnode-bg {
+            stroke-width: 1.8 !important;
+            fill-opacity: 0.34 !important;
+        }
+        .role-subnode.is-role-selected .subnode-bg {
+            stroke: var(--active-robe-color, #D4AF37) !important;
+            fill: var(--active-robe-color, #D4AF37) !important;
+            fill-opacity: 0.28 !important;
+            stroke-width: 2.2 !important;
+        }
+
+        /* 浮現式磨砂玻璃解說卡片滑入滑出過渡 */
+        #detail-drawer {
+            transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+            will-change: transform, opacity;
+        }
+
+        /* 單一職位深層次檔案平滑展開動畫 */
+        @keyframes panelReveal {
+            from {
+                opacity: 0;
+                transform: translate3d(0, 12px, 0) scale(0.988);
+            }
+            to {
+                opacity: 1;
+                transform: translate3d(0, 0, 0) scale(1);
+            }
+        }
+        .animate-panel-reveal {
+            animation: panelReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* 自訂細緻金色捲軸 */
+        .gold-scrollbar::-webkit-scrollbar {
+            width: 5px;
+        }
+        .gold-scrollbar::-webkit-scrollbar-track {
+            background: rgba(7, 14, 26, 0.45);
+            border-radius: 999px;
+        }
+        .gold-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(212, 175, 55, 0.38);
+            border-radius: 999px;
+        }
+        .gold-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(212, 175, 55, 0.65);
+        }
+
+        /* 隱藏導覽列橫向捲軸 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* 訊息輸入框允許選取文字 */
+        input, textarea {
+            user-select: text;
+        }
+    </style>
+</head>
+<body class="architectural-grid relative w-screen h-screen overflow-hidden font-sans">
+
+    <!-- 背景微光氛圍光暈（靜止不閃爍） -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div class="absolute -top-32 left-1/3 -translate-x-1/2 w-[720px] h-[340px] rounded-full bg-[#D4AF37]/[0.06] blur-[110px]"></div>
+        <div class="absolute bottom-0 left-1/4 w-[520px] h-[260px] rounded-full bg-[#1E3A8A]/[0.14] blur-[120px]"></div>
+    </div>
+
+    <!-- 頂部浮動導覽列：精簡左上展間標頭 + 右側六大席位快速膠囊列 -->
+    <header class="fixed top-0 left-0 right-0 z-30 px-3 sm:px-5 pt-2.5 sm:pt-3 pb-1.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 pointer-events-none">
+        
+        <!-- 左側：精簡展間標題與返回全景按鈕 -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button 
+                id="btn-reset-overview"
+                onclick="resetOverview()"
+                class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B1528]/95 hover:bg-[#132545] text-[#F3E5AB] border border-[#D4AF37]/65 shadow-lg backdrop-blur-md text-xs font-semibold transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+            >
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                <span>返回全景</span>
+                <kbd class="hidden sm:inline-block text-[10px] px-1.5 py-0.2 rounded bg-black/45 text-[#9FB3C8] border border-[#D4AF37]/30">ESC</kbd>
+            </button>
+
+            <div id="brand-badge" onclick="resetOverview()" title="點擊回到法庭全景" class="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[#070E1A]/65 border border-[#D4AF37]/20 backdrop-blur-md cursor-pointer hover:bg-[#0B1528]/80 transition-colors">
+                <!-- 金色漸層垂直基準線 -->
+                <div class="w-[2.5px] h-6 rounded-full bg-gradient-to-b from-[#F3E5AB] via-[#D4AF37] to-[#D4AF37]/15 flex-shrink-0"></div>
+                <!-- 精緻司法天平建築徽記 -->
+                <div class="w-6 h-6 rounded-lg bg-[#0D1A30]/90 border border-[#D4AF37]/45 flex items-center justify-center text-[#F3E5AB] flex-shrink-0">
+                    <i data-lucide="scale" class="w-3.5 h-3.5"></i>
+                </div>
+                <!-- 精簡雙層排版標題 -->
+                <div class="flex items-baseline gap-2">
+                    <h1 class="font-serif text-sm sm:text-base font-bold tracking-[0.1em] text-slate-50 leading-none">
+                        互動式法庭導覽
+                    </h1>
+                    <span class="hidden sm:inline text-[11px] font-medium tracking-[0.12em] text-[#F3E5AB]/85 leading-none">
+                        國民法官空間
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中央／右側：六大席位快速切換膠囊列 -->
+        <nav aria-label="法庭席位導覽" class="pointer-events-auto flex items-center gap-1 overflow-x-auto no-scrollbar py-1 px-1.5 rounded-full bg-[#091324]/88 border border-[#D4AF37]/25 backdrop-blur-md shadow-xl max-w-full">
+            <button onclick="focusZone('bench')" data-nav="bench" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                法檯
+            </button>
+            <button onclick="focusZone('prosecutor')" data-nav="prosecutor" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                檢察官席
+            </button>
+            <button onclick="focusZone('defense')" data-nav="defense" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                辯護人與被告席
+            </button>
+            <button onclick="focusZone('witness')" data-nav="witness" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                證人／鑑定人席
+            </button>
+            <button onclick="focusZone('clerk')" data-nav="clerk" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                書記官與通譯席
+            </button>
+            <button onclick="focusZone('gallery')" data-nav="gallery" class="nav-pill whitespace-nowrap px-3 py-1 rounded-full text-xs sm:text-[13px] font-medium text-slate-300 hover:text-[#F3E5AB] transition-all cursor-pointer">
+                民眾旁聽席
+            </button>
+        </nav>
+    </header>
+
+    <!-- 全螢幕最大化 2D 建築線稿風法庭平面圖主舞台（100vw x 100vh 滿版展示，放大後點擊空白處可返回主頁） -->
+    <main id="court-stage" class="relative w-screen h-screen flex items-center justify-center z-10 pt-11 sm:pt-12 pb-1 px-1 sm:px-3">
+        <svg id="courtroom-svg" viewBox="72 64 856 606" preserveAspectRatio="xMidYMid meet" class="w-full h-full overflow-visible">
+            <defs>
+                <!-- 璀璨輝金漸層（法檯） -->
+                <linearGradient id="grad-royal-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#1E2D4A" />
+                    <stop offset="100%" stop-color="#111D35" />
+                </linearGradient>
+                <!-- 建築結構柔光濾鏡 -->
+                <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="120%">
+                    <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#02060D" flood-opacity="0.65" />
+                </filter>
+            </defs>
+
+            <!-- 鏡頭運鏡變形容器：所有平面圖建築與席位皆在此群組內平滑縮放平移 -->
+            <g id="camera-rig">
+                
+                <!-- ==================== 1. 建築外牆與空間結構（完全靜止輔助虛線） ==================== -->
+                <g id="architectural-shell">
+                    <!-- 法庭建築外框線稿 -->
+                    <rect x="86" y="72" width="828" height="590" rx="22" fill="#081224" fill-opacity="0.72" stroke="#D4AF37" stroke-opacity="0.28" stroke-width="1.5" />
+                    <rect x="98" y="84" width="804" height="566" rx="16" fill="none" stroke="#D4AF37" stroke-opacity="0.14" stroke-width="1" />
+
+                    <!-- 國徽與莊嚴殿堂意象徽記 -->
+                    <g transform="translate(500, 92)">
+                        <rect x="-66" y="-12" width="132" height="24" rx="12" fill="#0B1528" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="1.2" />
+                        <text x="0" y="4.5" font-size="12" font-weight="600" fill="#F3E5AB" letter-spacing="2" text-anchor="middle">國民法官法庭</text>
+                    </g>
+
+                    <!-- 建築中軸線（完全靜止虛線） -->
+                    <line x1="500" y1="108" x2="500" y2="650" stroke="#D4AF37" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="6,6" />
+
+                    <!-- 審判核心三角形視線結構（完全靜止虛線：法檯 - 檢察官 - 辯護人 - 證人） -->
+                    <polygon points="500,228 242,388 758,388" fill="#D4AF37" fill-opacity="0.02" stroke="#D4AF37" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="5,5" />
+
+                    <!-- 法庭柵欄（The Bar）：區隔審判核心區與公開旁聽區 -->
+                    <line x1="116" y1="506" x2="884" y2="506" stroke="#D4AF37" stroke-opacity="0.38" stroke-width="2" />
+                    <line x1="116" y1="512" x2="884" y2="512" stroke="#D4AF37" stroke-opacity="0.15" stroke-width="1" />
+                    <g transform="translate(500, 509)">
+                        <rect x="-78" y="-11" width="156" height="22" rx="11" fill="#0B1528" stroke="#D4AF37" stroke-opacity="0.4" stroke-width="1" />
+                        <text x="0" y="4" font-size="11" font-weight="500" fill="#F3E5AB" letter-spacing="1.5" text-anchor="middle">法庭柵欄界線</text>
+                    </g>
+
+                    <!-- 建築方位標示 -->
+                    <text x="118" y="110" font-size="11.5" fill="#D4AF37" fill-opacity="0.5" letter-spacing="1.5">審判核心區</text>
+                    <text x="118" y="534" font-size="11.5" fill="#94A3B8" fill-opacity="0.55" letter-spacing="1.5">公開旁聽區</text>
+                </g>
+
+                <!-- ==================== 2. 六大互動席位與 14 個可點擊單一職位（精準建築座標對齊） ==================== -->
+
+                <!-- 席位一：法檯（璀璨輝金 #D4AF37） -->
+                <g id="zone-bench" class="court-zone" onclick="focusZone('bench')" filter="url(#card-shadow)">
+                    <rect x="156" y="118" width="688" height="122" rx="16" fill="url(#grad-royal-gold)" stroke="#D4AF37" stroke-width="1.8" class="zone-card-bg" />
+                    <rect x="164" y="126" width="672" height="106" rx="12" fill="none" stroke="#D4AF37" stroke-opacity="0.28" stroke-width="1" />
+
+                    <!-- 9 位合議庭成員子節點（精準水平對齊，初始皆統一金色質感，點選職位後才顯示法袍滾邊顏色） -->
+                    <g transform="translate(182, 134)">
+                        <!-- 左側 3 位國民法官 -->
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="211,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 211, 149)">
+                            <rect x="0" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="29" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="275,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 275, 149)">
+                            <rect x="64" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="93" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="339,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 339, 149)">
+                            <rect x="128" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="157" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+
+                        <!-- 中央 3 位職業法官 -->
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="commissioned_judge" data-coords="414,149" onclick="handleSubnodeClick(event, 'bench', 'commissioned_judge', 414, 149)">
+                            <rect x="198" y="-2" width="68" height="34" rx="6" fill="#D4AF37" fill-opacity="0.2" stroke="#D4AF37" stroke-opacity="0.85" stroke-width="1.3" class="subnode-bg" />
+                            <text x="232" y="19.5" font-size="11.5" font-weight="700" fill="#FFFBEB" text-anchor="middle">受命法官</text>
+                        </g>
+
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="presiding_judge" data-coords="490,149" onclick="handleSubnodeClick(event, 'bench', 'presiding_judge', 490, 149)">
+                            <rect x="272" y="-4" width="74" height="38" rx="7" fill="#D4AF37" fill-opacity="0.24" stroke="#F3E5AB" stroke-width="1.5" class="subnode-bg" />
+                            <text x="309" y="19.5" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">審判長</text>
+                        </g>
+
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="associate_judge" data-coords="566,149" onclick="handleSubnodeClick(event, 'bench', 'associate_judge', 566, 149)">
+                            <rect x="352" y="-2" width="68" height="34" rx="6" fill="#D4AF37" fill-opacity="0.2" stroke="#D4AF37" stroke-opacity="0.85" stroke-width="1.3" class="subnode-bg" />
+                            <text x="386" y="19.5" font-size="11.5" font-weight="700" fill="#FFFBEB" text-anchor="middle">陪席法官</text>
+                        </g>
+
+                        <!-- 右側 3 位國民法官 -->
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="643,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 643, 149)">
+                            <rect x="432" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="461" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="707,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 707, 149)">
+                            <rect x="496" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="525" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+                        <g class="role-subnode" data-zone-id="bench" data-role-id="citizen_judge" data-coords="771,149" onclick="handleSubnodeClick(event, 'bench', 'citizen_judge', 771, 149)">
+                            <rect x="560" y="0" width="58" height="30" rx="6" fill="#D4AF37" fill-opacity="0.16" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                            <text x="589" y="19" font-size="11" font-weight="700" fill="#F3E5AB" text-anchor="middle">國民法官</text>
+                        </g>
+                    </g>
+
+                    <!-- 法檯主標題與精簡中文簡介 -->
+                    <text x="500" y="197" font-size="17" font-weight="700" fill="#F8FAFC" letter-spacing="1.2" text-anchor="middle">法檯</text>
+                    <text x="500" y="218" font-size="12" fill="#F3E5AB" letter-spacing="1.5" text-anchor="middle">合議庭共同認定事實與量刑</text>
+                </g>
+
+                <!-- 席位二：書記官與通譯席（月光銀金 #C7B88A） -->
+                <g id="zone-clerk" class="court-zone" onclick="focusZone('clerk')" filter="url(#card-shadow)">
+                    <rect x="352" y="250" width="296" height="84" rx="13" fill="#0F1D36" stroke="#C7B88A" stroke-width="1.6" class="zone-card-bg" />
+                    <text x="500" y="274" font-size="15.5" font-weight="700" fill="#F8FAFC" letter-spacing="1" text-anchor="middle">書記官與通譯席</text>
+
+                    <!-- 法庭書記官子節點 -->
+                    <g class="role-subnode" data-zone-id="clerk" data-role-id="court_clerk" data-coords="430,305" onclick="handleSubnodeClick(event, 'clerk', 'court_clerk', 430, 305)">
+                        <rect x="366" y="287" width="128" height="36" rx="6" fill="#C7B88A" fill-opacity="0.18" stroke="#C7B88A" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="430" y="303.5" font-size="12" font-weight="700" fill="#FFFBEB" text-anchor="middle">法庭書記官</text>
+                        <text x="430" y="316.5" font-size="9" fill="#E2E8F0" text-anchor="middle">審判筆錄與卷宗</text>
+                    </g>
+
+                    <!-- 通譯與法警子節點 -->
+                    <g class="role-subnode" data-zone-id="clerk" data-role-id="bailiff_interpreter" data-coords="570,305" onclick="handleSubnodeClick(event, 'clerk', 'bailiff_interpreter', 570, 305)">
+                        <rect x="506" y="287" width="128" height="36" rx="6" fill="#C7B88A" fill-opacity="0.18" stroke="#C7B88A" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="570" y="303.5" font-size="12" font-weight="700" fill="#FFFBEB" text-anchor="middle">通譯與法警</text>
+                        <text x="570" y="316.5" font-size="9" fill="#E2E8F0" text-anchor="middle">語言翻譯與戒護</text>
+                    </g>
+                </g>
+
+                <!-- 席位三：證人／鑑定人席（暖輝金 #D4AF37） -->
+                <g id="zone-witness" class="court-zone" onclick="focusZone('witness')" filter="url(#card-shadow)">
+                    <!-- 證人席同心圓定位標記（完全靜止虛線） -->
+                    <circle cx="500" cy="408" r="82" fill="none" stroke="#D4AF37" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="4,4" />
+                    <circle cx="500" cy="408" r="68" fill="none" stroke="#D4AF37" stroke-opacity="0.14" stroke-width="1" />
+
+                    <rect x="380" y="350" width="240" height="114" rx="14" fill="#10203B" stroke="#D4AF37" stroke-width="1.8" class="zone-card-bg" />
+                    <!-- 席位主標題與定位副標 -->
+                    <text x="500" y="375" font-size="15.5" font-weight="700" fill="#F8FAFC" letter-spacing="1" text-anchor="middle">證人／鑑定人席</text>
+                    <text x="500" y="393" font-size="11" fill="#F3E5AB" letter-spacing="1" text-anchor="middle">具結陳述事實與專業鑑定</text>
+
+                    <!-- 證人子節點 -->
+                    <g class="role-subnode" data-zone-id="witness" data-role-id="witness_role" data-coords="446,427" onclick="handleSubnodeClick(event, 'witness', 'witness_role', 446, 427)">
+                        <rect x="394" y="405" width="102" height="46" rx="7" fill="#D4AF37" fill-opacity="0.18" stroke="#D4AF37" stroke-opacity="0.65" stroke-width="1.2" class="subnode-bg" />
+                        <text x="445" y="425" font-size="12.5" font-weight="700" fill="#F8FAFC" text-anchor="middle">證人</text>
+                        <text x="445" y="440" font-size="9" fill="#F3E5AB" text-anchor="middle">親身見聞作證</text>
+                    </g>
+
+                    <!-- 鑑定人子節點 -->
+                    <g class="role-subnode" data-zone-id="witness" data-role-id="expert_witness" data-coords="554,427" onclick="handleSubnodeClick(event, 'witness', 'expert_witness', 554, 427)">
+                        <rect x="504" y="405" width="102" height="46" rx="7" fill="#D4AF37" fill-opacity="0.18" stroke="#D4AF37" stroke-opacity="0.65" stroke-width="1.2" class="subnode-bg" />
+                        <text x="555" y="425" font-size="12.5" font-weight="700" fill="#F8FAFC" text-anchor="middle">鑑定人</text>
+                        <text x="555" y="440" font-size="9" fill="#F3E5AB" text-anchor="middle">專業科學鑑定</text>
+                    </g>
+                </g>
+
+                <!-- 席位四：檢察官席（古銅金 #B8922A，與右側辯護人與被告席完全對稱排版） -->
+                <g id="zone-prosecutor" class="court-zone" onclick="focusZone('prosecutor')" filter="url(#card-shadow)">
+                    <rect x="118" y="336" width="212" height="138" rx="14" fill="#0F1D36" stroke="#B8922A" stroke-width="1.8" class="zone-card-bg" />
+                    
+                    <!-- 席位主標題與定位副標 -->
+                    <text x="224" y="370" font-size="15.5" font-weight="700" fill="#F8FAFC" letter-spacing="0.8" text-anchor="middle">檢察官席</text>
+                    <text x="224" y="390" font-size="11" fill="#F3E5AB" letter-spacing="1" text-anchor="middle">代表國家公訴與被害人陳述</text>
+
+                    <!-- 公訴檢察官子節點 -->
+                    <g class="role-subnode" data-zone-id="prosecutor" data-role-id="prosecutor_role" data-coords="176,433" onclick="handleSubnodeClick(event, 'prosecutor', 'prosecutor_role', 176, 433)">
+                        <rect x="132" y="407" width="86" height="50" rx="7" fill="#B8922A" fill-opacity="0.18" stroke="#B8922A" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="175" y="429" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">公訴檢察官</text>
+                        <text x="175" y="445" font-size="9" fill="#F3E5AB" text-anchor="middle">公訴舉證主導</text>
+                    </g>
+
+                    <!-- 並肩連結靜止虛線 -->
+                    <line x1="220" y1="432" x2="228" y2="432" stroke="#B8922A" stroke-width="1.4" stroke-dasharray="2,2" />
+
+                    <!-- 檢事官・告訴人席子節點 -->
+                    <g class="role-subnode" data-zone-id="prosecutor" data-role-id="prosecutor_investigator" data-coords="272,433" onclick="handleSubnodeClick(event, 'prosecutor', 'prosecutor_investigator', 272, 433)">
+                        <rect x="230" y="407" width="86" height="50" rx="7" fill="#B8922A" fill-opacity="0.18" stroke="#B8922A" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="273" y="429" font-size="11.5" font-weight="700" fill="#FFFBEB" text-anchor="middle">告訴人席</text>
+                        <text x="273" y="445" font-size="9" fill="#F3E5AB" text-anchor="middle">檢事官與被害人</text>
+                    </g>
+                </g>
+
+                <!-- 席位五：辯護人與被告席（香檳金 #DEC165） -->
+                <g id="zone-defense" class="court-zone" onclick="focusZone('defense')" filter="url(#card-shadow)">
+                    <rect x="670" y="336" width="212" height="138" rx="14" fill="#0F1D36" stroke="#DEC165" stroke-width="1.8" class="zone-card-bg" />
+                    
+                    <text x="776" y="370" font-size="15.5" font-weight="700" fill="#F8FAFC" letter-spacing="0.8" text-anchor="middle">辯護人與被告席</text>
+                    <text x="776" y="390" font-size="11" fill="#DEC165" letter-spacing="1" text-anchor="middle">武器平等原則與並肩防禦</text>
+
+                    <!-- 被告子節點 -->
+                    <g class="role-subnode" data-zone-id="defense" data-role-id="defendant_role" data-coords="728,433" onclick="handleSubnodeClick(event, 'defense', 'defendant_role', 728, 433)">
+                        <rect x="684" y="407" width="86" height="50" rx="7" fill="#DEC165" fill-opacity="0.18" stroke="#DEC165" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="727" y="429" font-size="12.5" font-weight="700" fill="#FFFBEB" text-anchor="middle">被告</text>
+                        <text x="727" y="445" font-size="9" fill="#F3E5AB" text-anchor="middle">無罪推定保護</text>
+                    </g>
+
+                    <!-- 並肩連結靜止虛線 -->
+                    <line x1="772" y1="432" x2="780" y2="432" stroke="#DEC165" stroke-width="1.4" stroke-dasharray="2,2" />
+
+                    <!-- 辯護人（律師）子節點 -->
+                    <g class="role-subnode" data-zone-id="defense" data-role-id="defense_counsel" data-coords="824,433" onclick="handleSubnodeClick(event, 'defense', 'defense_counsel', 824, 433)">
+                        <rect x="782" y="407" width="86" height="50" rx="7" fill="#DEC165" fill-opacity="0.18" stroke="#DEC165" stroke-opacity="0.7" stroke-width="1.2" class="subnode-bg" />
+                        <text x="825" y="429" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">辯護人</text>
+                        <text x="825" y="445" font-size="9" fill="#F3E5AB" text-anchor="middle">專業法律辯護</text>
+                    </g>
+                </g>
+
+                <!-- 席位六：民眾旁聽席（鎏金深藍 #8FA4C4，兩側保持純淨留白） -->
+                <g id="zone-gallery" class="court-zone" onclick="focusZone('gallery')" filter="url(#card-shadow)">
+                    <rect x="218" y="544" width="564" height="104" rx="16" fill="#0D192E" stroke="#8FA4C4" stroke-width="1.6" class="zone-card-bg" />
+                    
+                    <!-- 旁聽席座椅建築線條意象（靜止虛線） -->
+                    <line x1="258" y1="562" x2="742" y2="562" stroke="#8FA4C4" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="18,8" />
+                    <line x1="258" y1="636" x2="742" y2="636" stroke="#8FA4C4" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="18,8" />
+
+                    <text x="500" y="585" font-size="15.5" font-weight="700" fill="#F8FAFC" letter-spacing="1" text-anchor="middle">民眾旁聽席</text>
+
+                    <!-- 一般旁聽民眾子節點 -->
+                    <g class="role-subnode" data-zone-id="gallery" data-role-id="public_observer" data-coords="406,612" onclick="handleSubnodeClick(event, 'gallery', 'public_observer', 406, 612)">
+                        <rect x="318" y="596" width="174" height="30" rx="6" fill="#8FA4C4" fill-opacity="0.2" stroke="#8FA4C4" stroke-opacity="0.6" stroke-width="1" class="subnode-bg" />
+                        <text x="405" y="615.5" font-size="12" font-weight="700" fill="#F8FAFC" text-anchor="middle">一般旁聽民眾</text>
+                    </g>
+
+                    <!-- 媒體記者與觀察席子節點 -->
+                    <g class="role-subnode" data-zone-id="gallery" data-role-id="media_observer" data-coords="594,612" onclick="handleSubnodeClick(event, 'gallery', 'media_observer', 594, 612)">
+                        <rect x="508" y="596" width="174" height="30" rx="6" fill="#8FA4C4" fill-opacity="0.2" stroke="#8FA4C4" stroke-opacity="0.6" stroke-width="1" class="subnode-bg" />
+                        <text x="595" y="615.5" font-size="12" font-weight="700" fill="#F8FAFC" text-anchor="middle">媒體記者與觀察席</text>
+                    </g>
+                </g>
+
+            </g>
+        </svg>
+    </main>
+
+    <!-- 浮現式磨砂玻璃解說與 AI 導覽卡片（初始全景時完全隱藏，點入席位或職位時滑入） -->
+    <aside 
+        id="detail-drawer" 
+        aria-label="席位與職位詳細解說及 AI 導覽"
+        class="fixed bottom-0 lg:top-16 lg:bottom-5 right-0 lg:right-5 left-0 lg:left-auto w-full lg:w-[500px] h-[58vh] lg:h-[calc(100vh-5.25rem)] z-30 rounded-t-3xl lg:rounded-3xl bg-[#091324]/93 border-t lg:border border-[#D4AF37]/45 backdrop-blur-xl shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden translate-y-full lg:translate-y-0 lg:translate-x-[120%] opacity-0 pointer-events-none"
+    >
+        <!-- 卡片標頭：角色定位、大標題與左右巡禮控制 -->
+        <div class="px-5 pt-4 pb-3 border-b border-[#D4AF37]/25 flex-shrink-0">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-xs sm:text-sm font-semibold tracking-widest text-[#F3E5AB] mb-1">
+                        <span id="drawer-role-dot" class="w-2.5 h-2.5 rounded-full bg-[#D4AF37]"></span>
+                        <span id="drawer-role-badge">審判核心</span>
+                    </div>
+                    <h2 id="drawer-title" class="font-serif text-xl sm:text-2xl font-bold text-white tracking-wide leading-snug truncate">
+                        法檯（職業法官與國民法官）
+                    </h2>
+                </div>
+
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button onclick="navigateZone(-1)" title="上一個席位 (←)" class="p-2 rounded-xl bg-[#070E1A]/80 hover:bg-[#162847] text-slate-300 hover:text-[#F3E5AB] border border-[#D4AF37]/25 transition-colors cursor-pointer">
+                        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="navigateZone(1)" title="下一個席位 (→)" class="p-2 rounded-xl bg-[#070E1A]/80 hover:bg-[#162847] text-slate-300 hover:text-[#F3E5AB] border border-[#D4AF37]/25 transition-colors cursor-pointer">
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="resetOverview()" title="關閉並返回全景 (ESC)" class="p-2 rounded-xl bg-[#070E1A]/80 hover:bg-rose-950/60 text-slate-300 hover:text-rose-200 border border-[#D4AF37]/25 transition-colors cursor-pointer ml-0.5">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 雙分頁切換列：空間與職責解說 / AI 司法導覽員 -->
+            <div class="grid grid-cols-2 gap-1.5 p-1 mt-3 rounded-2xl bg-[#060C18]/90 border border-[#D4AF37]/25">
+                <button 
+                    id="tab-btn-info" 
+                    onclick="switchDrawerTab('info')" 
+                    class="py-2 px-3 rounded-xl text-sm font-bold bg-[#D4AF37] text-[#070E1A] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                >
+                    <i data-lucide="book-open" class="w-4 h-4"></i>
+                    <span>空間與職責解說</span>
+                </button>
+                <button 
+                    id="tab-btn-ai" 
+                    onclick="switchDrawerTab('ai')" 
+                    class="py-2 px-3 rounded-xl text-sm font-medium text-slate-300 hover:text-[#F3E5AB] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>AI 司法導覽員</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 分頁一：統一雙層結構（上方：席位介紹 ｜ 下方：職位卡片列表與展開深度檔案） -->
+        <div id="tab-panel-info" class="flex-1 min-h-0 overflow-y-auto gold-scrollbar px-5 py-4 space-y-5">
+            
+            <!-- ==================== 上半部：統一席位核心介紹區塊 ==================== -->
+            <section class="p-4 rounded-2xl bg-gradient-to-b from-[#11213D]/95 to-[#091324]/95 border border-[#D4AF37]/40 shadow-lg space-y-3.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 text-sm font-bold tracking-widest text-[#F3E5AB]">
+                        <i data-lucide="landmark" class="w-4 h-4 text-[#D4AF37]"></i>
+                        <span>席位空間定位與核心介紹</span>
+                    </div>
+                    <span id="drawer-zone-role-count" class="text-xs px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#F3E5AB] font-medium">
+                        包含 4 項職位
+                    </span>
+                </div>
+
+                <!-- 席位核心定位摘要 -->
+                <p id="drawer-tagline" class="text-base text-white font-medium leading-[1.8] bg-[#D4AF37]/[0.09] border-l-4 border-[#D4AF37] pl-3.5 pr-3 py-2.5 rounded-r-xl">
+                </p>
+
+                <!-- 空間配置與法律意義重點 -->
+                <div class="space-y-2">
+                    <h3 class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB] tracking-wider">
+                        <i data-lucide="compass" class="w-4 h-4 text-[#D4AF37]"></i>
+                        <span>空間配置與法律意義</span>
+                    </h3>
+                    <ul id="drawer-spatial" class="space-y-2"></ul>
+                </div>
+
+                <!-- 台灣法庭實務冷知識 -->
+                <div class="p-3.5 rounded-xl bg-[#060C18]/80 border border-[#D4AF37]/25">
+                    <div class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB] mb-1">
+                        <i data-lucide="lightbulb" class="w-4 h-4 text-[#D4AF37]"></i>
+                        <span>台灣法庭實務冷知識</span>
+                    </div>
+                    <p id="drawer-trivia" class="text-[15px] text-slate-200 leading-[1.75]"></p>
+                </div>
+            </section>
+
+            <!-- ==================== 下半部：該席位職位列表（點選後顯示法袍顏色）與展開深度檔案 ==================== -->
+            <section class="space-y-3">
+                <div class="flex items-center justify-between gap-2 px-0.5">
+                    <h3 class="flex items-center gap-2 text-base font-bold text-[#F3E5AB] tracking-wider">
+                        <i data-lucide="users" class="w-4 h-4 text-[#D4AF37]"></i>
+                        <span>席位成員與職責（點選可微距置中）</span>
+                    </h3>
+                    <button 
+                        id="btn-collapse-role"
+                        type="button"
+                        onclick="backToZoneOverview()"
+                        class="hidden text-xs sm:text-sm px-3 py-1 rounded-full bg-[#0F1E38] hover:bg-[#182E57] text-[#F3E5AB] border border-[#D4AF37]/40 transition-colors cursor-pointer"
+                    >
+                        收合職位詳情
+                    </button>
+                </div>
+
+                <!-- 職位卡片清單 -->
+                <div id="drawer-roles-list" class="space-y-2.5">
+                    <!-- 動態渲染職位卡片 -->
+                </div>
+
+                <!-- 單一職位深層次詳細介紹面板（點選任一職位卡片後於下方平滑展開） -->
+                <div id="role-detail-panel" class="hidden pt-1">
+                    <div class="p-4 rounded-2xl bg-[#070E1A]/95 border-2 shadow-2xl space-y-4 transition-all" id="role-detail-card-frame" style="border-color: #3B82F6;">
+                        <!-- 職位標題與法袍滾邊色票標示 -->
+                        <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-700/70">
+                            <div>
+                                <div class="flex items-center gap-2 flex-wrap mb-1.5">
+                                    <span id="role-detail-subtitle" class="px-2.5 py-0.5 rounded-full bg-white/10 text-xs sm:text-sm font-bold text-[#F3E5AB]">
+                                        中座職業法官
+                                    </span>
+                                    <span id="role-detail-robe-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-bold border">
+                                        <span id="role-detail-robe-dot" class="w-2.5 h-2.5 rounded-full border border-white/60"></span>
+                                        <span id="role-detail-robe">法袍鑲藍邊</span>
+                                    </span>
+                                </div>
+                                <h4 id="role-detail-name" class="font-serif text-xl sm:text-2xl font-bold text-white tracking-wide">
+                                    審判長
+                                </h4>
+                            </div>
+                            <button 
+                                type="button"
+                                onclick="backToZoneOverview()"
+                                title="收合並回到席位視角"
+                                class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                            >
+                                <i data-lucide="chevron-up" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- 職位核心定位摘要 -->
+                        <p id="role-detail-summary" class="text-base text-slate-100 leading-[1.8]"></p>
+
+                        <!-- 產生方式與任用資格 -->
+                        <div class="p-3.5 rounded-xl bg-[#0C182E] border border-slate-700/65 space-y-1.5">
+                            <div class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB]">
+                                <i data-lucide="award" class="w-4 h-4 text-[#D4AF37]"></i>
+                                <span>產生方式與任用資格</span>
+                            </div>
+                            <p id="role-detail-qualification" class="text-[15px] text-slate-200 leading-[1.8]"></p>
+                        </div>
+
+                        <!-- 01～03 編號庭審核心職責 -->
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB]">
+                                <i data-lucide="list-checks" class="w-4 h-4 text-[#D4AF37]"></i>
+                                <span>庭審中的核心職責與具體任務</span>
+                            </div>
+                            <ul id="role-detail-duties" class="space-y-2"></ul>
+                        </div>
+
+                        <!-- 法定權利與義務重點 -->
+                        <div class="p-3.5 rounded-xl bg-[#0C182E] border border-slate-700/65 space-y-1.5">
+                            <div class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB]">
+                                <i data-lucide="scale" class="w-4 h-4 text-[#D4AF37]"></i>
+                                <span>法定權利與義務重點</span>
+                            </div>
+                            <p id="role-detail-rights" class="text-[15px] text-slate-200 leading-[1.8]"></p>
+                        </div>
+
+                        <!-- 與法庭其他角色之互動關係 -->
+                        <div class="p-3.5 rounded-xl bg-[#0C182E] border border-slate-700/65 space-y-1.5">
+                            <div class="flex items-center gap-1.5 text-sm font-bold text-[#F3E5AB]">
+                                <i data-lucide="git-merge" class="w-4 h-4 text-[#D4AF37]"></i>
+                                <span>與法庭其他角色之互動關係</span>
+                            </div>
+                            <p id="role-detail-interaction" class="text-[15px] text-slate-200 leading-[1.8]"></p>
+                        </div>
+
+                        <!-- 一鍵向 AI 導覽員詢問此職位 -->
+                        <button 
+                            type="button"
+                            onclick="askAboutCurrentRole()"
+                            class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F3E5AB] hover:brightness-105 text-[#070E1A] font-bold text-base flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer"
+                        >
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span id="role-ask-ai-label">向 AI 導覽員詢問此職位</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+
+        <!-- 分頁二：AI 司法導覽員 -->
+        <div id="tab-panel-ai" class="hidden flex-1 min-h-0 flex flex-col bg-[#060C18]/75">
+            <!-- 對話紀錄區 -->
+            <div id="ai-chat-messages" class="flex-1 min-h-0 overflow-y-auto gold-scrollbar px-5 py-4 space-y-3.5">
+                <!-- 動態渲染對話訊息 -->
+            </div>
+
+            <!-- 該席位或單一職位專屬 3 個推薦提問 ＋ 自由輸入框 -->
+            <div class="px-4 sm:px-5 pt-3 pb-4 border-t border-[#D4AF37]/25 bg-[#070E1A] flex-shrink-0 space-y-2.5">
+                <div class="text-xs sm:text-sm font-semibold text-[#F3E5AB]/90 flex items-center gap-1.5">
+                    <i data-lucide="message-square-plus" class="w-4 h-4 text-[#D4AF37]"></i>
+                    <span id="ai-prompt-hint">點選推薦提問或自由發問：</span>
+                </div>
+                <div id="ai-quick-questions" class="flex flex-col gap-1.5">
+                    <!-- 動態渲染 3 個推薦提問按鈕 -->
+                </div>
+
+                <form onsubmit="handleAiSubmit(event)" class="flex items-center gap-2 pt-1">
+                    <input 
+                        id="ai-input" 
+                        type="text" 
+                        placeholder="輸入想詢問此席位或職位的問題..." 
+                        autocomplete="off"
+                        class="flex-1 px-4 py-2.5 rounded-xl bg-[#0F1E38] border border-[#D4AF37]/35 focus:border-[#F3E5AB] focus:outline-none text-base text-white placeholder-slate-400"
+                    />
+                    <button 
+                        id="ai-submit-btn"
+                        type="submit" 
+                        class="px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#F3E5AB] disabled:opacity-50 text-[#070E1A] font-bold text-base flex items-center gap-1.5 transition-all cursor-pointer flex-shrink-0 shadow-md"
+                    >
+                        <span>送出</span>
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </aside>
+
+    <script>
+        // ==================== 1. 台灣國民法官法庭六大席位與 14 個單一職位資料庫 ====================
+        const COURT_ZONES = [
+            {
+                id: 'bench',
+                code: '審判核心',
+                shortName: '法檯',
+                title: '法檯（職業法官與國民法官）',
+                color: '#D4AF37',
+                robeText: '法袍鑲藍邊（職業法官）／日常便服（國民法官）',
+                robeColor: '#3B82F6',
+                focus: { cx: 500, cy: 179, zoom: 1.85 },
+                tagline: '由 3 位職業法官與 6 位國民法官組成合議庭，立於平等地位共同認定犯罪事實與決定刑度。',
+                duties: [
+                    '<strong>指揮訴訟程序：</strong>審判長負責主持開庭、維持法庭秩序，並引導證據調查與言詞辯論。',
+                    '<strong>共同認定事實：</strong>國民法官與職業法官全程參與審理，依證據獨立判斷被告是否有罪。',
+                    '<strong>合議評議量刑：</strong>審理終結後進入評議室共同討論，以法定多數決決定有罪認定與刑期。'
+                ],
+                spatialPoints: [
+                    '<strong>高台視野配置：</strong>法檯略高於訴訟當事人席，象徵司法審判的中立超然與程序指揮權。',
+                    '<strong>國民與職業法官並坐：</strong>6 位國民法官分坐於 3 位職業法官兩側，象徵審判權由職業與國民共同承擔。'
+                ],
+                trivia: '台灣法庭<strong class="text-[#F3E5AB]">完全沒有木製法槌</strong>！審判長維持秩序時會以口頭諭知或請法警協助，不會敲擊法槌。',
+                questions: [
+                    '國民法官跟職業法官意見不合時怎麼投票？',
+                    '一般民眾要具備什麼資格才會被抽中當國民法官？',
+                    '評議的時候職業法官會不會影響國民法官的決定？'
+                ],
+                roles: [
+                    {
+                        id: 'presiding_judge',
+                        name: '審判長',
+                        subtitle: '中座職業法官・訴訟指揮核心',
+                        robeText: '法袍鑲藍邊（司法官黑袍藍滾邊）',
+                        robeColor: '#3B82F6',
+                        svgPoint: { x: 490, y: 149, w: 74, h: 38 },
+                        summary: '坐於法檯正中央的資深職業法官，負責指揮訴訟程序、維持法庭秩序，並主持合議庭終局評議。',
+                        qualification: '由具備豐富審判經驗之法院庭長或資深職業法官擔任，依法行使訴訟指揮權與法庭警察權。',
+                        duties: [
+                            '<strong>指揮訴訟程序：</strong>宣告開庭、核對人別、引導檢察官與辯護人依序進行開審陳述、調查證據與言詞辯論。',
+                            '<strong>維持法庭秩序：</strong>即時裁決檢辯雙方提出的異議，並維持法庭莊嚴肅靜，必要時指揮法警排除干擾。',
+                            '<strong>主持評議與宣判：</strong>在評議室引導國民法官與陪席法官充分討論，彙整表決結果並於法庭公開宣判。'
+                        ],
+                        rightsAndObligations: '享有訴訟指揮權與法庭警察權，但進入評議室表決時，與每位國民法官同樣僅握有 1 張平等表決票，並無額外加權。',
+                        interaction: '在法庭上居於超然中立地位引導檢辯攻防；評議時負責確保國民法官充分理解法律構成要件，同時尊重國民法官獨立形成的心證。',
+                        questions: [
+                            '審判長在評議投票時，票數會比國民法官大嗎？',
+                            '審判長維持法庭秩序時為什麼不敲法槌？',
+                            '當檢察官和律師提出「異議」時，審判長怎麼處理？'
+                        ]
+                    },
+                    {
+                        id: 'commissioned_judge',
+                        name: '受命法官',
+                        subtitle: '左座職業法官・準備程序主辦',
+                        robeText: '法袍鑲藍邊（司法官黑袍藍滾邊）',
+                        robeColor: '#3B82F6',
+                        svgPoint: { x: 414, y: 149, w: 68, h: 34 },
+                        summary: '坐於審判長左側的職業法官，負責在正式開庭前主導準備程序、整理爭點與規劃證據調查。',
+                        qualification: '通過國家司法官特考並完成嚴格訓練之現任職業法官，由合議庭分工專責案件前期準備程序。',
+                        duties: [
+                            '<strong>召開準備程序庭：</strong>在國民法官尚未選任入庭前，先行與檢察官、辯護人確認起訴範圍與答辯方向。',
+                            '<strong>整理爭點與證據能力裁定：</strong>釐清雙方不爭執事項與核心爭點，預先排除不具證據能力或無關的卷證。',
+                            '<strong>證據調查規劃與審理計畫：</strong>排定證人詰問順序與開庭時程，讓國民法官能高效率集中聽審。'
+                        ],
+                        rightsAndObligations: '依法獨立審判，負有將繁雜法律程序化繁為簡的職責，避免國民法官因不必要之程序耗費過多時間。',
+                        interaction: '開庭前與檢辯頻繁溝通程序細節；正式審理時回歸合議庭席位，與審判長、陪席法官及國民法官共同聽審與評議。',
+                        questions: [
+                            '受命法官在正式開庭前做的「準備程序」是什麼？',
+                            '為什麼不讓國民法官從準備程序就開始參與？',
+                            '受命法官和陪席法官在開庭時的分工有什麼不同？'
+                        ]
+                    },
+                    {
+                        id: 'associate_judge',
+                        name: '陪席法官',
+                        subtitle: '右座職業法官・共同合議審判',
+                        robeText: '法袍鑲藍邊（司法官黑袍藍滾邊）',
+                        robeColor: '#3B82F6',
+                        svgPoint: { x: 566, y: 149, w: 68, h: 34 },
+                        summary: '坐於審判長右側的職業法官，協助事實認定、法律適用與量刑評議，並與身旁國民法官交流法律概念。',
+                        qualification: '通過國家司法官特考並完成專業訓練之現任職業法官，與審判長、受命法官組成三人職業法官團隊。',
+                        duties: [
+                            '<strong>協助事實認定與專注聽審：</strong>全程觀察證人供述、鑑定說明與物證提示，核對事實細節無遺漏。',
+                            '<strong>補充訊問釐清疑點：</strong>在檢辯交互詰問後，經審判長許可對證人、鑑定人或被告進行補充訊問。',
+                            '<strong>法律適用與量刑評議：</strong>在評議室白話說明犯罪構成要件、阻卻違法事由及量刑基準，參與共同表決。'
+                        ],
+                        rightsAndObligations: '與審判長、受命法官及 6 位國民法官立於完全平等地位評議表決，負有嚴守評議秘密之法定義務。',
+                        interaction: '緊鄰右側國民法官而坐，開庭休庭或評議時協助解答國民法官對法律專有名詞的疑問，但不得強加干涉其獨立判斷。',
+                        questions: [
+                            '陪席法官在開庭時可以主動問證人問題嗎？',
+                            '陪席法官跟國民法官在評議時如何溝通法律概念？',
+                            '三位職業法官在合議庭裡意見不同怎麼辦？'
+                        ]
+                    },
+                    {
+                        id: 'citizen_judge',
+                        name: '國民法官',
+                        subtitle: '兩側共 6 位・隨機抽選素人法官',
+                        robeText: '穿著日常端莊便服（無須穿著法袍）',
+                        robeColor: '#D4AF37',
+                        svgPoint: { x: 211, y: 149, w: 58, h: 30 },
+                        summary: '分坐於職業法官兩側共 6 位一般國民，將日常生活經驗與多元社會價值帶入審判，共同認定有罪與否及決定刑度。',
+                        qualification: '年滿 23 歲、具中華民國國籍且在地方法院管轄區域繼續居住 4 個月以上之公民，經隨機抽選並通過選任程序產生。',
+                        duties: [
+                            '<strong>全程參與審理聽審：</strong>出席全部審判期日，聆聽檢辯雙方主張、檢視物證並觀察證人與被告陳述。',
+                            '<strong>經許可親自發問：</strong>審理中若有疑問，可告知審判長並親自向證人、鑑定人、被害人或被告發問。',
+                            '<strong>共同認定有罪與量刑表決：</strong>與 3 位職業法官一起進入評議室討論，一人一票共同決定有罪與否及刑度。'
+                        ],
+                        rightsAndObligations: '享有公假保障、日費與旅費支給及人身安全保護；同時依法負有嚴格「保密義務」，不可對外洩漏評議過程與投票內容。',
+                        interaction: '與職業法官並肩同坐、權力完全平等；有罪認定須包含國民法官與職業法官雙方意見在內達 2/3 以上（至少 6 票）才成立。',
+                        questions: [
+                            '被抽中當國民法官可以拒絕嗎？公司會給公假嗎？',
+                            '國民法官在開庭時可以親自問證人或被告問題嗎？',
+                            '為什麼規定國民法官評議結束後不能對外透露討論細節？'
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 'prosecutor',
+                code: '公訴追訴',
+                shortName: '檢察官席',
+                title: '檢察官席',
+                color: '#B8922A',
+                robeText: '法袍鑲紫邊（檢察官黑袍紫紅滾邊）',
+                robeColor: '#9333EA',
+                focus: { cx: 224, cy: 405, zoom: 1.9 },
+                tagline: '代表國家與公益提起公訴，負起舉證被告犯罪事實超越合理懷疑的法定責任。',
+                duties: [
+                    '<strong>陳述起訴要旨：</strong>開庭時向合議庭說明被告涉嫌觸犯的法條與起訴犯罪事實。',
+                    '<strong>提出證據與詰問：</strong>聲請傳喚證人、提示物證，並透過主詰問與反詰問證明犯罪事實。',
+                    '<strong>論告與具體求刑：</strong>於辯論階段彙整證據主張有罪，並向合議庭建議適當刑度。'
+                ],
+                spatialPoints: [
+                    '<strong>平面等高配置：</strong>檢察官席設於法檯下方平面，打破早期檢察官高坐法檯的威權舊制。',
+                    '<strong>對稱距離與被害人席：</strong>與右側辯護人席等距對稱，後方緊鄰「檢察事務官・告訴人席」。'
+                ],
+                trivia: '檢察官法袍滾邊為<strong class="text-[#F3E5AB]">紫紅色</strong>；席位後方設有<strong class="text-[#F3E5AB]">告訴人席</strong>，讓被害人及家屬能在庭上陳述意見。',
+                questions: [
+                    '檢察官跟法官有什麼不同？他們是同一邊的嗎？',
+                    '被害人開庭時可以親自向法官講話嗎？',
+                    '如果檢察官舉證不足，合議庭會怎麼判決？'
+                ],
+                roles: [
+                    {
+                        id: 'prosecutor_role',
+                        name: '公訴檢察官',
+                        subtitle: '國家公益代表人・公訴舉證主導',
+                        robeText: '法袍鑲紫邊（檢察官黑袍紫紅滾邊）',
+                        robeColor: '#9333EA',
+                        svgPoint: { x: 176, y: 433, w: 86, h: 50 },
+                        summary: '佩戴紫邊法袍的國家公益代表人，負責提起公訴、舉證犯罪事實超越合理懷疑，並進行交互詰問。',
+                        qualification: '通過國家司法官特考並完成訓練任用之檢察官，依法獨立行使偵查與實行公訴職權。',
+                        duties: [
+                            '<strong>開審陳述與起訴說明：</strong>以淺顯易懂的方式向國民法官說明起訴犯罪事實、時間軸與預計證明的爭點。',
+                            '<strong>主導舉證與交互詰問：</strong>聲請傳喚證人與鑑定人進行主詰問，提示物證，並對辯方證人進行反詰問。',
+                            '<strong>論告與具體求刑：</strong>彙整全案證據論證被告成立犯罪，並提出具體刑度建議與被害人量刑意見。'
+                        ],
+                        rightsAndObligations: '肩負「實質舉證責任」，若無法證明被告有罪即應判決無罪；同時負有客觀性義務，對被告有利與不利情形均應注意。',
+                        interaction: '在法庭空間上與辯護律師平起平坐、等距對望，展現「當事人對等」；與身後的檢察事務官協作提示數位卷證。',
+                        questions: [
+                            '檢察官法袍為什麼是紫紅色的滾邊？',
+                            '起訴狀一本主義下，檢察官開庭時要怎麼讓國民法官看懂證據？',
+                            '檢察官一定要幫被害人求處最重刑度嗎？'
+                        ]
+                    },
+                    {
+                        id: 'prosecutor_investigator',
+                        name: '檢察事務官・告訴人席',
+                        subtitle: '公訴團隊輔助與被害人陳述區',
+                        robeText: '檢事官著正式服裝・告訴人著日常便服',
+                        robeColor: '#B8922A',
+                        svgPoint: { x: 272, y: 433, w: 86, h: 50 },
+                        summary: '位於公訴檢察官身旁與後方，由檢察事務官協助整理提示卷證資料，或由被害人／告訴代理人陳述意見。',
+                        qualification: '檢察事務官為國家考試及格之專業輔助人力；告訴人／被害人及其告訴代理人依《刑事訴訟法》入庭參與。',
+                        duties: [
+                            '<strong>整理卷證與科技提示：</strong>檢察事務官操作法庭電子簡報、時間軸圖表與監視器畫面，輔助公訴檢察官舉證。',
+                            '<strong>告訴代理人法律陳述：</strong>律師擔任告訴代理人時，協助被害人整理法律意見並向合議庭陳述訴求。',
+                            '<strong>被害人及家屬意見陳述：</strong>被害人或家屬可於此席位聆聽審理，並依法聲請就科刑範圍與犯罪影響陳述意見。'
+                        ],
+                        rightsAndObligations: '被害人享有受通知到庭、受保護隔離（必要時）及在科刑辯論前表達心聲之訴訟參與權利。',
+                        interaction: '緊鄰檢察官後方，與公訴檢察官保持密切聯繫，讓被害人聲音能透過合法程序傳達給合議庭。',
+                        questions: [
+                            '被害人或家屬在國民法官法庭可以坐在哪裡？',
+                            '檢察事務官在開庭時主要負責什麼工作？',
+                            '被害人可以在量刑辯論時親自表達希望判多重嗎？'
+                        ]
+                    }
+                ]
+            },
+            {
+                id: 'defense',
+                code: '防禦保障',
+                shortName: '辯護人與被告席',
+                title: '辯護人與被告席',
+                color: '#DEC165',
+                robeText: '法
